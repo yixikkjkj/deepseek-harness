@@ -1,5 +1,5 @@
 /**
- * Minimal Codex app-server 0.153.4 protocol adapter. The shared JSON-RPC
+ * Minimal Codex app-server 0.180.0 protocol adapter. The shared JSON-RPC
  * transport owns framing and request correlation; this module owns only the
  * product methods, current thread/turn association, unattended approval
  * responses, and terminal-answer selection.
@@ -113,7 +113,6 @@ function objectFailureInfo(value: JsonObject): ParsedFailureInfo {
 }
 
 function failureInfo(turn: JsonObject): ParsedFailureInfo {
-  if (turn.status !== 'failed') return { category: 'unknown' }
   const error = turn.error
   if (error === null || typeof error !== 'object' || Array.isArray(error)) {
     return { category: 'unknown' }
@@ -125,14 +124,25 @@ function failureInfo(turn: JsonObject): ParsedFailureInfo {
         return { category: 'limit', maxTokens: true }
       case 'sessionBudgetExceeded':
       case 'usageLimitExceeded':
+      case 'rateLimitExceeded':
+      case 'apiKeySpendLimitExceeded':
+      case 'projectSpendLimitExceeded':
+      case 'organizationSpendLimitExceeded':
+      case 'gatewaySpendLimitExceeded':
         return { category: 'limit' }
       case 'serverOverloaded':
       case 'internalServerError':
+      case 'flexUnavailable':
+      case 'policyCapacityUnavailable':
         return { category: 'service' }
       case 'cyberPolicy':
+      case 'bioPolicy':
       case 'misalignmentPolicyViolation':
+      case 'inferenceHookDenied':
+      case 'tooManyDenials':
       case 'unauthorized':
         return { category: 'access-policy' }
+      case 'modelNotFound':
       case 'badRequest':
       case 'threadRollbackFailed':
       case 'other':
@@ -361,10 +371,12 @@ export class CodexAppServerWire {
           completed.order,
         )
       }
-      if (parsed.maxTokens) {
+      if (parsed.maxTokens && status === 'failed') {
         return { output: this.collectOutput(), stopReason: 'max-tokens' }
       }
-      const detail = status === 'failed' ? `: ${parsed.category}` : ''
+      const detail = status === 'failed' || parsed.category !== 'unknown'
+        ? `: ${parsed.category}`
+        : ''
       throw new Error(`subagent-codex: Codex turn ended with status ${String(status)}${detail}`)
     }
     const output = this.collectOutput()
